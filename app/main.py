@@ -64,6 +64,7 @@ db_mgr.ensure_appointment_date_datetime()
 db_mgr.ensure_appointment_is_priority_column()
 db_mgr.ensure_appointment_signing_ot_table()
 db_mgr.ensure_appointment_payment_paid_on_column()
+db_mgr.ensure_appointment_payment_split_columns()
 
 repo = AppointmentRepository(db_mgr)
 customer_repo = CustomerRepository(db_mgr)

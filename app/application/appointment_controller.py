@@ -321,7 +321,12 @@ class AppointmentController(Controller):
     ) -> AppointmentPaymentCreatedResponse:
         try:
             pid = await state.service.add_appointment_payment(
-                appointment_id, data.amount, data.note, data.paid_on
+                appointment_id,
+                data.amount,
+                data.note,
+                data.paid_on,
+                data.transfer_amount,
+                data.cash_amount,
             )
             return AppointmentPaymentCreatedResponse(
                 status="success",
@@ -359,7 +364,11 @@ class AppointmentController(Controller):
     ) -> MessageResponse:
         try:
             await state.service.verify_appointment_payment(
-                appointment_id, payment_id, data.verified_by
+                appointment_id,
+                payment_id,
+                data.verified_by,
+                transfer_verified=data.transfer_verified,
+                cash_verified=data.cash_verified,
             )
             return MessageResponse(
                 status="success",
