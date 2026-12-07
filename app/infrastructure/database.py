@@ -100,6 +100,73 @@ class DatabaseManager:
         finally:
             conn.close()
 
+    def ensure_appointment_payment_split_columns(self) -> None:
+        """Añade transfer_amount y cash_amount en appointment_payments."""
+        conn = self.get_connection()
+        if conn is None:
+            return
+        try:
+            cur = conn.cursor()
+            for col, after in (("transfer_amount", "amount"), ("cash_amount", "transfer_amount")):
+                cur.execute(
+                    """
+                    SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+                    WHERE TABLE_SCHEMA = DATABASE()
+                      AND TABLE_NAME = 'appointment_payments'
+                      AND COLUMN_NAME = %s
+                    """,
+                    (col,),
+                )
+                row = cur.fetchone()
+                if row and int(row[0]) == 0:
+                    cur.execute(
+                        f"""
+                        ALTER TABLE appointment_payments
+                        ADD COLUMN {col} DECIMAL(12,2) NOT NULL DEFAULT 0.00
+                        AFTER {after}
+                        """
+                    )
+                    conn.commit()
+                    print(f"[DB] appointment_payments.{col} añadida")
+            cur.execute(
+                """
+                UPDATE appointment_payments
+                SET cash_amount = amount, transfer_amount = 0
+                WHERE COALESCE(transfer_amount, 0) = 0
+                  AND COALESCE(cash_amount, 0) = 0
+                  AND COALESCE(amount, 0) > 0
+                """
+            )
+            conn.commit()
+            for col, after in (
+                ("transfer_verified", "verified_by"),
+                ("cash_verified", "transfer_verified"),
+            ):
+                cur.execute(
+                    """
+                    SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+                    WHERE TABLE_SCHEMA = DATABASE()
+                      AND TABLE_NAME = 'appointment_payments'
+                      AND COLUMN_NAME = %s
+                    """,
+                    (col,),
+                )
+                flag_row = cur.fetchone()
+                if flag_row and int(flag_row[0]) == 0:
+                    cur.execute(
+                        f"""
+                        ALTER TABLE appointment_payments
+                        ADD COLUMN {col} TINYINT(1) NOT NULL DEFAULT 0
+                        AFTER {after}
+                        """
+                    )
+                    conn.commit()
+                    print(f"[DB] appointment_payments.{col} añadida")
+        except Exception as e:
+            print(f"[DB] Migración split transferencia/efectivo omitida o ya aplicada: {e}")
+        finally:
+            conn.close()
+
     def ensure_appointment_signing_ot_table(self) -> None:
         """Tabla de códigos OTP de 6 dígitos para firma del cliente."""
         conn = self.get_connection()

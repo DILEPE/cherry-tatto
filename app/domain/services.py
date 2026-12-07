@@ -476,11 +476,23 @@ class BusinessLogicService:
             return only if only > 0 else None
         return None
 
-    def _ensure_initial_payment_ledger_id(self, appointment_id: int, amount: float) -> Optional[int]:
+    def _ensure_initial_payment_ledger_id(
+        self,
+        appointment_id: int,
+        amount: float,
+        transfer_amount: float = 0.0,
+        cash_amount: float = 0.0,
+    ) -> Optional[int]:
         """Fila en appointment_payments para el abono al agendar (sin duplicar deposit en cita)."""
         note = "Abono inicial al agendar"
         try:
-            pid = self.repository.insert_payment_ledger_row_only(appointment_id, float(amount), note)
+            pid = self.repository.insert_payment_ledger_row_only(
+                appointment_id,
+                float(amount),
+                note,
+                transfer_amount=float(transfer_amount or 0),
+                cash_amount=float(cash_amount or 0),
+            )
             if pid > 0:
                 return int(pid)
         except Exception:
@@ -495,7 +507,13 @@ class BusinessLogicService:
         if resolved:
             return resolved
         try:
-            pid = self.repository.insert_payment_ledger_row_only(appointment_id, float(amount), note)
+            pid = self.repository.insert_payment_ledger_row_only(
+                appointment_id,
+                float(amount),
+                note,
+                transfer_amount=float(transfer_amount or 0),
+                cash_amount=float(cash_amount or 0),
+            )
             return int(pid) if pid > 0 else None
         except Exception:
             logger.exception(
@@ -585,8 +603,12 @@ class BusinessLogicService:
         deposit_amt = float(data.deposit or 0)
         initial_pay_id: Optional[int] = None
         if deposit_amt > 0:
+            tr = float(getattr(data, "transfer_amount", 0) or 0)
+            cash = float(getattr(data, "cash_amount", 0) or 0)
+            if tr <= 0.009 and cash <= 0.009:
+                cash = deposit_amt
             initial_pay_id = await asyncio.to_thread(
-                self._ensure_initial_payment_ledger_id, new_id, deposit_amt
+                self._ensure_initial_payment_ledger_id, new_id, deposit_amt, tr, cash
             )
             creation_snapshot = {
                 "client_name": str(data.name or "").strip(),
@@ -1352,6 +1374,8 @@ class BusinessLogicService:
         amount: float,
         note: Optional[str] = None,
         paid_on: Optional[date] = None,
+        transfer_amount: float = 0.0,
+        cash_amount: float = 0.0,
     ) -> int:
         appointment = await asyncio.to_thread(self.repository.get_by_id, appointment_id)
         if appointment is None:
@@ -1372,6 +1396,8 @@ class BusinessLogicService:
                 float(amount),
                 note,
                 paid_on,
+                transfer_amount=float(transfer_amount or 0),
+                cash_amount=float(cash_amount or 0),
             )
 
         pay_id = await asyncio.to_thread(_pay)
@@ -1442,9 +1468,17 @@ class BusinessLogicService:
             paid_kw = data.paid_on
 
         def _patch() -> int:
+            tr_kw: Any = "__NO_SPLIT_CHANGE__"
+            cash_kw: Any = "__NO_SPLIT_CHANGE__"
+            if "transfer_amount" in data.model_fields_set:
+                tr_kw = data.transfer_amount
+            if "cash_amount" in data.model_fields_set:
+                cash_kw = data.cash_amount
             return self.repository.patch_payment_row(
                 int(payment_id),
                 amount=data.amount,
+                transfer_amount=tr_kw,
+                cash_amount=cash_kw,
                 note=note_kw,
                 paid_on=paid_kw,
             )
@@ -1452,7 +1486,13 @@ class BusinessLogicService:
         await asyncio.to_thread(_patch)
 
     async def verify_appointment_payment(
-        self, appointment_id: int, payment_id: int, verified_by: int
+        self,
+        appointment_id: int,
+        payment_id: int,
+        verified_by: int,
+        *,
+        transfer_verified: bool = False,
+        cash_verified: bool = False,
     ) -> None:
         """Solo un administrador puede confirmar que el abono se realizó."""
         if self.panel_user_repo is None:
@@ -1471,7 +1511,20 @@ class BusinessLogicService:
                 raise ValueError("El abono no pertenece a esta cita")
             if bool(int(row.get("is_verified") or 0)):
                 return
-            self.repository.mark_payment_verified(int(payment_id), int(verified_by))
+            if not transfer_verified and not cash_verified:
+                raise ValueError("Marca si confirmas transferencia, efectivo o ambos.")
+            tr_amt = float(row.get("transfer_amount") or 0)
+            cash_amt = float(row.get("cash_amount") or 0)
+            if transfer_verified and tr_amt <= 0.009:
+                raise ValueError("Este abono no tiene valor en transferencia para confirmar.")
+            if cash_verified and cash_amt <= 0.009:
+                raise ValueError("Este abono no tiene valor en efectivo para confirmar.")
+            self.repository.mark_payment_verified(
+                int(payment_id),
+                int(verified_by),
+                transfer_verified=bool(transfer_verified),
+                cash_verified=bool(cash_verified),
+            )
 
         await asyncio.to_thread(_run)
 
