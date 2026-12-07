@@ -910,8 +910,13 @@ class AppointmentRepository:
             cursor = self._get_cursor(conn, dictionary=True)
             cursor.execute(
                 """
-                SELECT id, appointment_id, amount, note, paid_on, created_at,
-                       COALESCE(is_verified, 0) AS is_verified, verified_at, verified_by
+                SELECT id, appointment_id, amount,
+                       COALESCE(transfer_amount, 0) AS transfer_amount,
+                       COALESCE(cash_amount, 0) AS cash_amount,
+                       note, paid_on, created_at,
+                       COALESCE(is_verified, 0) AS is_verified, verified_at, verified_by,
+                       COALESCE(transfer_verified, 0) AS transfer_verified,
+                       COALESCE(cash_verified, 0) AS cash_verified
                 FROM appointment_payments
                 WHERE appointment_id = %s
                 ORDER BY COALESCE(paid_on, DATE(created_at)) ASC, created_at ASC, id ASC
@@ -929,16 +934,26 @@ class AppointmentRepository:
         amount: float,
         note: Optional[str] = None,
         paid_on: Optional[date] = None,
+        transfer_amount: float = 0.0,
+        cash_amount: float = 0.0,
     ) -> int:
         conn = self.db.get_connection()
         try:
             cursor = self._get_cursor(conn)
             cursor.execute(
                 """
-                INSERT INTO appointment_payments (appointment_id, amount, note, paid_on)
-                VALUES (%s, %s, %s, %s)
+                INSERT INTO appointment_payments
+                    (appointment_id, amount, transfer_amount, cash_amount, note, paid_on)
+                VALUES (%s, %s, %s, %s, %s, %s)
                 """,
-                (appointment_id, amount, note, paid_on),
+                (
+                    appointment_id,
+                    amount,
+                    float(transfer_amount or 0),
+                    float(cash_amount or 0),
+                    note,
+                    paid_on,
+                ),
             )
             new_pid = int(cursor.lastrowid or 0)
             cursor.execute(
@@ -999,8 +1014,13 @@ class AppointmentRepository:
             cursor = self._get_cursor(conn, dictionary=True)
             cursor.execute(
                 """
-                SELECT id, appointment_id, amount, note, paid_on, created_at,
-                       COALESCE(is_verified, 0) AS is_verified, verified_at, verified_by
+                SELECT id, appointment_id, amount,
+                       COALESCE(transfer_amount, 0) AS transfer_amount,
+                       COALESCE(cash_amount, 0) AS cash_amount,
+                       note, paid_on, created_at,
+                       COALESCE(is_verified, 0) AS is_verified, verified_at, verified_by,
+                       COALESCE(transfer_verified, 0) AS transfer_verified,
+                       COALESCE(cash_verified, 0) AS cash_verified
                 FROM appointment_payments WHERE id = %s
                 """,
                 (int(payment_id),),
@@ -1016,6 +1036,8 @@ class AppointmentRepository:
         payment_id: int,
         *,
         amount: Optional[float] = None,
+        transfer_amount: Any = "__NO_SPLIT_CHANGE__",
+        cash_amount: Any = "__NO_SPLIT_CHANGE__",
         note: Any = "__NO_NOTE_CHANGE__",
         paid_on: Any = "__NO_PAID_CHANGE__",
     ) -> int:
@@ -1033,6 +1055,14 @@ class AppointmentRepository:
             parts.append("is_verified = 0")
             parts.append("verified_at = NULL")
             parts.append("verified_by = NULL")
+            parts.append("transfer_verified = 0")
+            parts.append("cash_verified = 0")
+        if transfer_amount != "__NO_SPLIT_CHANGE__":
+            parts.append("transfer_amount = %s")
+            vals.append(float(transfer_amount or 0))
+        if cash_amount != "__NO_SPLIT_CHANGE__":
+            parts.append("cash_amount = %s")
+            vals.append(float(cash_amount or 0))
         if note != "__NO_NOTE_CHANGE__":
             parts.append("note = %s")
             vals.append(note)
@@ -1055,8 +1085,15 @@ class AppointmentRepository:
         self.sync_appointment_deposit_totals_from_payments(appt_id)
         return appt_id
 
-    def mark_payment_verified(self, payment_id: int, verified_by: int) -> int:
-        """Marca un abono como verificado. Devuelve appointment_id."""
+    def mark_payment_verified(
+        self,
+        payment_id: int,
+        verified_by: int,
+        *,
+        transfer_verified: bool,
+        cash_verified: bool,
+    ) -> int:
+        """Marca un abono como verificado y qué medio confirmó el admin."""
         row = self.get_payment_by_id(payment_id)
         if not row:
             raise ValueError("Abono no encontrado")
@@ -1069,10 +1106,17 @@ class AppointmentRepository:
                 UPDATE appointment_payments
                 SET is_verified = 1,
                     verified_at = CURRENT_TIMESTAMP,
-                    verified_by = %s
+                    verified_by = %s,
+                    transfer_verified = %s,
+                    cash_verified = %s
                 WHERE id = %s
                 """,
-                (int(verified_by), int(payment_id)),
+                (
+                    int(verified_by),
+                    1 if transfer_verified else 0,
+                    1 if cash_verified else 0,
+                    int(payment_id),
+                ),
             )
             conn.commit()
         finally:
@@ -1081,7 +1125,12 @@ class AppointmentRepository:
         return appt_id
 
     def insert_payment_ledger_row_only(
-        self, appointment_id: int, amount: float, note: Optional[str] = None
+        self,
+        appointment_id: int,
+        amount: float,
+        note: Optional[str] = None,
+        transfer_amount: float = 0.0,
+        cash_amount: float = 0.0,
     ) -> int:
         """Solo escribe el historial en appointment_payments; no modifica deposit ni pending_balance.
         El abono ya debe estar reflejado en la fila de la cita (p. ej. create() con deposit inicial)."""
@@ -1090,10 +1139,17 @@ class AppointmentRepository:
             cursor = self._get_cursor(conn)
             cursor.execute(
                 """
-                INSERT INTO appointment_payments (appointment_id, amount, note)
-                VALUES (%s, %s, %s)
+                INSERT INTO appointment_payments
+                    (appointment_id, amount, transfer_amount, cash_amount, note)
+                VALUES (%s, %s, %s, %s, %s)
                 """,
-                (appointment_id, amount, note),
+                (
+                    appointment_id,
+                    amount,
+                    float(transfer_amount or 0),
+                    float(cash_amount or 0),
+                    note,
+                ),
             )
             new_pid = int(cursor.lastrowid or 0)
             conn.commit()

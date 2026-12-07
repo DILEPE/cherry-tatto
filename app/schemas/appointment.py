@@ -112,6 +112,8 @@ class AppointmentCreateRequest(BaseModel):
     deposit: float = Field(ge=0, default=0)
     total_amount: float = Field(ge=0, default=0)
     pending_balance: float = Field(ge=0, default=0)
+    transfer_amount: float = Field(ge=0, default=0)
+    cash_amount: float = Field(ge=0, default=0)
     is_priority: bool = Field(default=False, description="Cita prioritaria (etiqueta roja en agenda).")
     assigned_panel_user_id: int = Field(
         ...,
@@ -134,6 +136,23 @@ class AppointmentCreateRequest(BaseModel):
     def phone_ok(cls, v: object) -> str:
         return normalize_customer_phone(None if v is None else str(v), required=True) or ""
 
+    @model_validator(mode="after")
+    def abono_split_matches_deposit(self):
+        dep = round(float(self.deposit or 0), 2)
+        tr = round(float(self.transfer_amount or 0), 2)
+        cash = round(float(self.cash_amount or 0), 2)
+        if dep <= 0.009:
+            object.__setattr__(self, "transfer_amount", 0.0)
+            object.__setattr__(self, "cash_amount", 0.0)
+            return self
+        if tr <= 0.009 and cash <= 0.009:
+            object.__setattr__(self, "cash_amount", dep)
+            object.__setattr__(self, "transfer_amount", 0.0)
+            return self
+        if round(tr + cash, 2) != dep:
+            raise ValueError("Transferencia + efectivo debe ser igual al valor del abono.")
+        return self
+
 
 def appointment_request_to_domain(req: AppointmentCreateRequest) -> AppointmentCreate:
     """Convierte el cuerpo validado de la API al dataclass de persistencia."""
@@ -146,6 +165,8 @@ def appointment_request_to_domain(req: AppointmentCreateRequest) -> AppointmentC
         deposit=req.deposit,
         total_amount=req.total_amount,
         pending_balance=req.pending_balance,
+        transfer_amount=float(req.transfer_amount or 0),
+        cash_amount=float(req.cash_amount or 0),
         is_priority=bool(req.is_priority),
         customer_id=req.customer_id,
         customer=req.customer.model_dump(mode="json") if req.customer is not None else None,
@@ -324,6 +345,8 @@ class AppointmentPaymentCreateRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
     amount: float = Field(gt=0)
+    transfer_amount: float = Field(ge=0, default=0)
+    cash_amount: float = Field(ge=0, default=0)
     note: Optional[str] = Field(default=None, max_length=300)
     paid_on: Optional[date] = Field(
         default=None,
@@ -339,6 +362,19 @@ class AppointmentPaymentCreateRequest(BaseModel):
             raise ValueError("La fecha del abono no puede ser anterior a la fecha actual.")
         return v
 
+    @model_validator(mode="after")
+    def split_matches_amount(self):
+        amt = round(float(self.amount), 2)
+        tr = round(float(self.transfer_amount or 0), 2)
+        cash = round(float(self.cash_amount or 0), 2)
+        if tr <= 0.009 and cash <= 0.009:
+            object.__setattr__(self, "cash_amount", amt)
+            object.__setattr__(self, "transfer_amount", 0.0)
+            return self
+        if round(tr + cash, 2) != amt:
+            raise ValueError("Transferencia + efectivo debe ser igual al valor del abono.")
+        return self
+
 
 class AppointmentPaymentPatchRequest(BaseModel):
     """Actualización parcial de un abono registrado (solo administrador; no si verificado)."""
@@ -346,6 +382,8 @@ class AppointmentPaymentPatchRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
     amount: Optional[float] = Field(default=None, gt=0)
+    transfer_amount: Optional[float] = Field(default=None, ge=0)
+    cash_amount: Optional[float] = Field(default=None, ge=0)
     note: Optional[str] = Field(default=None, max_length=300)
     paid_on: Optional[date] = None
     edited_by: int = Field(..., ge=1, description="ID del usuario panel (administrador).")
@@ -361,7 +399,13 @@ class AppointmentPaymentPatchRequest(BaseModel):
 
     @model_validator(mode="after")
     def at_least_one(self):
-        if self.amount is None and self.note is None and self.paid_on is None:
+        if (
+            self.amount is None
+            and self.transfer_amount is None
+            and self.cash_amount is None
+            and self.note is None
+            and self.paid_on is None
+        ):
             raise ValueError("Debes enviar al menos un campo a modificar.")
         return self
 
@@ -372,12 +416,16 @@ class AppointmentPaymentItem(BaseModel):
     id: int
     appointment_id: int
     amount: float
+    transfer_amount: float = 0
+    cash_amount: float = 0
     note: Optional[str] = None
     paid_on: Optional[date] = None
     created_at: Optional[datetime | str] = None
     is_verified: bool = False
     verified_at: Optional[datetime | str] = None
     verified_by: Optional[int] = None
+    transfer_verified: bool = False
+    cash_verified: bool = False
 
 
 class AppointmentPaymentVerifyRequest(BaseModel):
@@ -386,6 +434,14 @@ class AppointmentPaymentVerifyRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
     verified_by: int = Field(..., ge=1, description="ID del usuario panel (administrador).")
+    transfer_verified: bool = False
+    cash_verified: bool = False
+
+    @model_validator(mode="after")
+    def at_least_one_medium(self):
+        if not self.transfer_verified and not self.cash_verified:
+            raise ValueError("Marca si confirmas transferencia, efectivo o ambos.")
+        return self
 
 
 class AppointmentSearchHit(BaseModel):
