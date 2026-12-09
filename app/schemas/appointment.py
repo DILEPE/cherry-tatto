@@ -194,6 +194,8 @@ class AppointmentListItem(BaseModel):
     deposit: Optional[float] = None
     total_amount: Optional[float] = None
     pending_balance: Optional[float] = None
+    quoted_transfer_amount: Optional[float] = None
+    quoted_cash_amount: Optional[float] = None
     customer_credit: Optional[float] = None
     status: Optional[str] = None
     is_priority: Optional[bool] = None
