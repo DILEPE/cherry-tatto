@@ -327,6 +327,8 @@ class AppointmentFinancialUpdateRequest(BaseModel):
     total_amount: float = Field(ge=0)
     deposit: float = Field(ge=0)
     pending_balance: float = Field(ge=0)
+    quoted_transfer_amount: Optional[float] = Field(default=None, ge=0)
+    quoted_cash_amount: Optional[float] = Field(default=None, ge=0)
 
     @field_validator("pending_balance")
     @classmethod

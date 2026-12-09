@@ -1264,6 +1264,8 @@ class BusinessLogicService:
         total_amount: float,
         deposit: float,
         pending_balance: float,
+        quoted_transfer_amount: Optional[float] = None,
+        quoted_cash_amount: Optional[float] = None,
     ) -> None:
         appointment = await asyncio.to_thread(self.repository.get_by_id, appointment_id)
         if appointment is None:
@@ -1284,6 +1286,8 @@ class BusinessLogicService:
             float(total_amount),
             float(deposit),
             float(pending_balance),
+            quoted_transfer_amount,
+            quoted_cash_amount,
         )
 
     async def patch_appointment_meta_details(
