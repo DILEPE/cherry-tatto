@@ -10,6 +10,7 @@ from typing import Any, Optional
 import mysql.connector
 
 from app.domain.treatment_sent import treatment_sent_payload_from_appointment
+from app.domain.booking_work_kind import work_kind_infer_from_existing_row
 from app.domain.contract_kinds import (
     SurveyQuestionScope,
     _appointment_service_type_value,
@@ -1271,14 +1272,27 @@ class BusinessLogicService:
         if appointment is None:
             raise ValueError("Cita no encontrada")
         status = str(getattr(appointment, "status", "") or "")
-        if status not in {"Agendada", "Reprogramada"}:
+        work_kind = work_kind_infer_from_existing_row(
+            {
+                "service_type": _appointment_service_type_value(appointment),
+                "detail": str(getattr(appointment, "detail", "") or ""),
+            }
+        )
+        piercing_service = work_kind == "piercing"
+        allowed = {"Agendada", "Reprogramada"}
+        if piercing_service:
+            allowed.add("Finalizada")
+        if status not in allowed:
             raise ValueError("Solo puedes editar montos en citas Agendadas o Reprogramadas")
         if total_amount < 0 or deposit < 0 or pending_balance < 0:
             raise ValueError("Los valores no pueden ser negativos")
         expected = round(float(total_amount) - float(deposit), 2)
         if expected < 0:
-            raise ValueError("El abono no puede ser mayor al valor total")
-        if round(float(pending_balance), 2) != expected:
+            if not piercing_service:
+                raise ValueError("El abono no puede ser mayor al valor total")
+            if round(float(pending_balance), 2) != 0:
+                raise ValueError("El saldo pendiente debe ser 0 si el servicio es menor que lo abonado")
+        elif round(float(pending_balance), 2) != expected:
             raise ValueError("El saldo pendiente debe ser igual a total - abonado")
         await asyncio.to_thread(
             self.repository.update_financials,
