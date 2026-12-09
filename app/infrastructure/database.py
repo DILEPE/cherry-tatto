@@ -167,6 +167,42 @@ class DatabaseManager:
         finally:
             conn.close()
 
+    def ensure_appointment_quoted_split_columns(self) -> None:
+        """Cotización transferencia/efectivo en la cita (no es abono)."""
+        conn = self.get_connection()
+        if conn is None:
+            return
+        try:
+            cur = conn.cursor()
+            for col, after in (
+                ("quoted_transfer_amount", "pending_balance"),
+                ("quoted_cash_amount", "quoted_transfer_amount"),
+            ):
+                cur.execute(
+                    """
+                    SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+                    WHERE TABLE_SCHEMA = DATABASE()
+                      AND TABLE_NAME = 'appointments'
+                      AND COLUMN_NAME = %s
+                    """,
+                    (col,),
+                )
+                row = cur.fetchone()
+                if row and int(row[0]) == 0:
+                    cur.execute(
+                        f"""
+                        ALTER TABLE appointments
+                        ADD COLUMN {col} DECIMAL(12,2) NOT NULL DEFAULT 0.00
+                        AFTER {after}
+                        """
+                    )
+                    conn.commit()
+                    print(f"[DB] appointments.{col} añadida")
+        except Exception as e:
+            print(f"[DB] Migración cotización transferencia/efectivo omitida o ya aplicada: {e}")
+        finally:
+            conn.close()
+
     def ensure_appointment_signing_ot_table(self) -> None:
         """Tabla de códigos OTP de 6 dígitos para firma del cliente."""
         conn = self.get_connection()

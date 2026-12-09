@@ -295,6 +295,8 @@ class AppointmentController(Controller):
                 data.total_amount,
                 data.deposit,
                 data.pending_balance,
+                quoted_transfer_amount=data.quoted_transfer_amount,
+                quoted_cash_amount=data.quoted_cash_amount,
             )
             return MessageResponse(status="success", message="Montos actualizados correctamente")
         except ValueError as e:

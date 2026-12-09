@@ -327,6 +327,8 @@ class AppointmentFinancialUpdateRequest(BaseModel):
     total_amount: float = Field(ge=0)
     deposit: float = Field(ge=0)
     pending_balance: float = Field(ge=0)
+    quoted_transfer_amount: Optional[float] = Field(default=None, ge=0)
+    quoted_cash_amount: Optional[float] = Field(default=None, ge=0)
 
     @field_validator("pending_balance")
     @classmethod
@@ -334,10 +336,12 @@ class AppointmentFinancialUpdateRequest(BaseModel):
         total = float(info.data.get("total_amount", 0))
         deposit = float(info.data.get("deposit", 0))
         expected = round(total - deposit, 2)
+        if expected < 0:
+            if round(v, 2) != 0:
+                raise ValueError("Si el abono supera el valor del trabajo, el pendiente debe ser 0")
+            return v
         if round(v, 2) != expected:
             raise ValueError("pending_balance debe ser total_amount - deposit")
-        if expected < 0:
-            raise ValueError("pending_balance no puede ser negativo")
         return v
 
 
