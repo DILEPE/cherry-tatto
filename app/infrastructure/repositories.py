@@ -885,19 +885,34 @@ class AppointmentRepository:
             if conn:
                 conn.close()
 
-    def update_financials(self, appointment_id: int, total_amount: float, deposit: float, pending_balance: float) -> None:
+    def update_financials(
+        self,
+        appointment_id: int,
+        total_amount: float,
+        deposit: float,
+        pending_balance: float,
+        quoted_transfer_amount: Optional[float] = None,
+        quoted_cash_amount: Optional[float] = None,
+    ) -> None:
         conn = self.db.get_connection()
         try:
             cursor = self._get_cursor(conn)
+            parts = [
+                "total_amount = %s",
+                "deposit = %s",
+                "pending_balance = %s",
+            ]
+            vals: list[object] = [total_amount, deposit, pending_balance]
+            if quoted_transfer_amount is not None:
+                parts.append("quoted_transfer_amount = %s")
+                vals.append(float(quoted_transfer_amount or 0))
+            if quoted_cash_amount is not None:
+                parts.append("quoted_cash_amount = %s")
+                vals.append(float(quoted_cash_amount or 0))
+            vals.append(appointment_id)
             cursor.execute(
-                """
-                UPDATE appointments
-                SET total_amount = %s,
-                    deposit = %s,
-                    pending_balance = %s
-                WHERE id = %s
-                """,
-                (total_amount, deposit, pending_balance, appointment_id),
+                f"UPDATE appointments SET {', '.join(parts)} WHERE id = %s",
+                tuple(vals),
             )
             conn.commit()
         finally:
