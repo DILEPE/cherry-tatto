@@ -21,6 +21,8 @@ class AppointmentCreate:
     pending_balance: float = 0.0
     transfer_amount: float = 0.0
     cash_amount: float = 0.0
+    quoted_transfer_amount: float = 0.0
+    quoted_cash_amount: float = 0.0
     is_priority: bool = False
     customer_id: Optional[int] = None
     customer: Optional[dict[str, JsonValue]] = None

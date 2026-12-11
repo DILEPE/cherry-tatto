@@ -114,6 +114,16 @@ class AppointmentCreateRequest(BaseModel):
     pending_balance: float = Field(ge=0, default=0)
     transfer_amount: float = Field(ge=0, default=0)
     cash_amount: float = Field(ge=0, default=0)
+    quoted_transfer_amount: float = Field(
+        ge=0,
+        default=0,
+        description="Cotización en transferencia (no es abono ni resta saldo).",
+    )
+    quoted_cash_amount: float = Field(
+        ge=0,
+        default=0,
+        description="Cotización en efectivo (no es abono ni resta saldo).",
+    )
     is_priority: bool = Field(default=False, description="Cita prioritaria (etiqueta roja en agenda).")
     assigned_panel_user_id: int = Field(
         ...,
@@ -167,6 +177,8 @@ def appointment_request_to_domain(req: AppointmentCreateRequest) -> AppointmentC
         pending_balance=req.pending_balance,
         transfer_amount=float(req.transfer_amount or 0),
         cash_amount=float(req.cash_amount or 0),
+        quoted_transfer_amount=float(req.quoted_transfer_amount or 0),
+        quoted_cash_amount=float(req.quoted_cash_amount or 0),
         is_priority=bool(req.is_priority),
         customer_id=req.customer_id,
         customer=req.customer.model_dump(mode="json") if req.customer is not None else None,
