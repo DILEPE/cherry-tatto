@@ -546,6 +546,22 @@ class AppointmentRepository:
                 else:
                     _insert_legacy_minimal()
             new_id = cursor.lastrowid
+            qt = float(getattr(data, "quoted_transfer_amount", 0) or 0)
+            qc = float(getattr(data, "quoted_cash_amount", 0) or 0)
+            if new_id and (qt > 0.009 or qc > 0.009):
+                try:
+                    cursor.execute(
+                        """
+                        UPDATE appointments
+                        SET quoted_transfer_amount = %s,
+                            quoted_cash_amount = %s
+                        WHERE id = %s
+                        """,
+                        (qt, qc, int(new_id)),
+                    )
+                except Exception as qe:
+                    if "Unknown column" not in str(qe):
+                        raise
             if own:
                 conn.commit()
             return int(new_id)
