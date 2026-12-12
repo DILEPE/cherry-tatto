@@ -171,16 +171,12 @@ class CustomerCreate(BaseModel):
 
         # Menores: el tutor puede completarse después del agendamiento (p. ej. en administración de clientes).
         if self.is_minor and self.guardian_document_type == "TI":
-            raise ValueError("guardian_document_type cannot be TI.")
-        if self.is_minor and self.guardian_document_issue_date is not None:
-            if self.guardian_document_issue_date < min_allowed_date or self.guardian_document_issue_date > today:
-                raise ValueError(
-                    "guardian_document_issue_date must be within the last 100 years and not in the future."
-                )
-            if self._full_years_between(self.guardian_document_issue_date, today) < 18:
-                raise ValueError(
-                    "guardian_document_issue_date must be at least 18 years before current date."
-                )
+            raise ValueError("El documento del tutor no puede ser TI.")
+        _assert_guardian_issue_date_range(
+            self.guardian_document_issue_date if self.is_minor else None,
+            today,
+            min_allowed_date,
+        )
         return self
 
 
@@ -298,16 +294,12 @@ class CustomerUpdate(BaseModel):
                     )
 
         if self.is_minor and self.guardian_document_type == "TI":
-            raise ValueError("guardian_document_type cannot be TI.")
-        if self.is_minor and self.guardian_document_issue_date is not None:
-            if self.guardian_document_issue_date < min_allowed_date or self.guardian_document_issue_date > today:
-                raise ValueError(
-                    "guardian_document_issue_date must be within the last 100 years and not in the future."
-                )
-            if self._full_years_between(self.guardian_document_issue_date, today) < 18:
-                raise ValueError(
-                    "guardian_document_issue_date must be at least 18 years before current date."
-                )
+            raise ValueError("El documento del tutor no puede ser TI.")
+        _assert_guardian_issue_date_range(
+            self.guardian_document_issue_date if self.is_minor else None,
+            today,
+            min_allowed_date,
+        )
         return self
 
 
@@ -356,6 +348,20 @@ class CustomerListResponse(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+def _assert_guardian_issue_date_range(
+    issue: Optional[date],
+    today: date,
+    min_allowed_date: date,
+) -> None:
+    """Rango de la cédula del tutor. No se exige antigüedad de 18 años: las cédulas se renuevan."""
+    if issue is None:
+        return
+    if issue < min_allowed_date or issue > today:
+        raise ValueError(
+            "La fecha de expedición del documento del tutor no puede ser futura ni de hace más de 100 años."
+        )
 
 
 def _coerce_optional_date(value: object) -> Optional[date]:
